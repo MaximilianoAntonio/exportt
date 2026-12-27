@@ -37,6 +37,20 @@ const METRIC_SOURCES: { value: BodyMetricKey; label: string }[] = [
 ];
 
 const AUDIO_TARGETS: { value: AudioTargetKey; label: string }[] = [
+  { value: 'industrial.rumbleAmount', label: 'Industrial · Nivel Sub Rumble' },
+  { value: 'industrial.rumbleCutoff', label: 'Industrial · Cutoff Sub Rumble (Hz)' },
+  { value: 'industrial.drive', label: 'Industrial · Saturación / Drive' },
+  { value: 'industrial.acidCutoff', label: 'Industrial · Cutoff Ácido 303 (Hz)' },
+  { value: 'industrial.acidResonance', label: 'Industrial · Resonancia 303 (Q)' },
+  { value: 'industrial.acidDecay', label: 'Industrial · Decay Ácido 303 (s)' },
+  { value: 'industrial.screechGain', label: 'Industrial · Nivel Screech FM' },
+  { value: 'industrial.screechFreq', label: 'Industrial · Frecuencia Screech (Hz)' },
+  { value: 'industrial.ratchetFill', label: 'Industrial · Redobles 32n' },
+  { value: 'industrial.kickPunch', label: 'Industrial · Slam Kick (Trigger)' },
+  { value: 'industrial.anvilTrigger', label: 'Industrial · Yunque Metálico (Trigger)' },
+  { value: 'industrial.raveStab', label: 'Industrial · Rave Hoover Stab (Trigger)' },
+  { value: 'industrial.snareClap', label: 'Industrial · Caja Industrial (Trigger)' },
+  { value: 'master.highpassCutoff', label: 'Master · DJ Highpass Sweep (Hz)' },
   { value: 'pad.gain', label: 'Pad · Volumen' },
   { value: 'pad.filterCutoff', label: 'Pad · Filtro Cutoff (Hz)' },
   { value: 'pad.chordDegree', label: 'Pad · Grado Acorde' },

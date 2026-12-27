@@ -1,10 +1,11 @@
 import { create } from 'zustand';
-import { getPresetById, PRESETS } from '../core/mapping/presets';
+import { getPresetById, getPresetsByCategory, PRESETS } from '../core/mapping/presets';
 import type {
   EngineStatus,
   InputSourceMode,
   MappingRoute,
   MidiOutputDeviceInfo,
+  PresetCategory,
   TelemetrySnapshot,
   VisionMode,
   VisualMode,
@@ -16,6 +17,10 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
   fps: 0,
   inferenceMs: 0,
   delegate: 'GPU',
+  visionReady: false,
+  currentStep: -1,
+  kickPulse: 0,
+  tensionActive: false,
   kineticEnergy: 0,
   leftWristSpeed: 0,
   rightWristSpeed: 0,
@@ -40,10 +45,16 @@ export interface AppState {
   inputSourceMode: InputSourceMode;
   visionMode: VisionMode;
   visualMode: VisualMode;
+  activeCategory: PresetCategory;
   activePresetId: string;
   routes: MappingRoute[];
   rootNote: string;
   scaleName: string;
+  sequencerRunning: boolean;
+  bpm: number;
+  brutalityDrive: number;
+  grooveLatch: boolean;
+  patternSeed: number;
   sensitivity: number;
   masterVolumeDb: number;
   isMuted: boolean;
@@ -65,6 +76,7 @@ export interface AppState {
   setVisionMode: (mode: VisionMode) => void;
   setVisualMode: (mode: VisualMode) => void;
   cycleVisualMode: () => void;
+  setActiveCategory: (category: PresetCategory) => void;
   selectPreset: (presetId: string) => void;
   setRoutes: (routes: MappingRoute[]) => void;
   toggleRouteEnabled: (routeId: string) => void;
@@ -73,6 +85,12 @@ export interface AppState {
   removeRoute: (routeId: string) => void;
   resetPresetRoutes: () => void;
   setScale: (rootNote: string, scaleName: string) => void;
+  toggleSequencerRunning: () => void;
+  setSequencerRunning: (running: boolean) => void;
+  setBpm: (bpm: number) => void;
+  setBrutalityDrive: (drive: number) => void;
+  toggleGrooveLatch: () => void;
+  mutatePattern: () => void;
   setSensitivity: (val: number) => void;
   setMasterVolumeDb: (db: number) => void;
   toggleMuted: () => void;
@@ -91,6 +109,7 @@ export interface AppState {
 }
 
 const VISUAL_MODES_ORDER: VisualMode[] = [
+  'industrial-strobe',
   'analytic',
   'rokeby-void',
   'spatial-zones',
@@ -102,11 +121,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   errorMessage: null,
   inputSourceMode: 'camera',
   visionMode: 'pose',
-  visualMode: 'analytic',
+  visualMode: INITIAL_PRESET.defaultVisualMode ?? 'industrial-strobe',
+  activeCategory: INITIAL_PRESET.category,
   activePresetId: INITIAL_PRESET.id,
   routes: INITIAL_PRESET.routes.map((r) => ({ ...r })),
   rootNote: INITIAL_PRESET.defaultRoot,
   scaleName: INITIAL_PRESET.defaultScale,
+  sequencerRunning: INITIAL_PRESET.category === 'industrial',
+  bpm: INITIAL_PRESET.defaultBpm ?? 152,
+  brutalityDrive: INITIAL_PRESET.defaultBrutality ?? 0.72,
+  grooveLatch: true,
+  patternSeed: 1,
   sensitivity: 1.0,
   masterVolumeDb: -4,
   isMuted: false,
@@ -139,13 +164,30 @@ export const useAppStore = create<AppState>((set, get) => ({
       uiVisible: next === 'performance' ? false : true,
     });
   },
+  setActiveCategory: (category) => {
+    const first = getPresetsByCategory(category)[0];
+    if (first) {
+      get().selectPreset(first.id);
+    } else {
+      set({ activeCategory: category });
+    }
+  },
   selectPreset: (presetId) => {
     const preset = getPresetById(presetId);
+    const currentVisual = get().visualMode;
     set({
+      activeCategory: preset.category,
       activePresetId: preset.id,
       routes: preset.routes.map((r) => ({ ...r })),
       rootNote: preset.defaultRoot,
       scaleName: preset.defaultScale,
+      bpm: preset.defaultBpm ?? get().bpm,
+      brutalityDrive: preset.defaultBrutality ?? get().brutalityDrive,
+      sequencerRunning: preset.category === 'industrial',
+      visualMode:
+        currentVisual !== 'performance' && preset.defaultVisualMode
+          ? preset.defaultVisualMode
+          : currentVisual,
     });
   },
   setRoutes: (routes) => set({ routes }),
@@ -164,6 +206,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ routes: preset.routes.map((r) => ({ ...r })) });
   },
   setScale: (rootNote, scaleName) => set({ rootNote, scaleName }),
+  toggleSequencerRunning: () => set({ sequencerRunning: !get().sequencerRunning }),
+  setSequencerRunning: (sequencerRunning) => set({ sequencerRunning }),
+  setBpm: (bpm) => set({ bpm: Math.max(120, Math.min(185, bpm)) }),
+  setBrutalityDrive: (brutalityDrive) =>
+    set({ brutalityDrive: Math.max(0, Math.min(1, brutalityDrive)) }),
+  toggleGrooveLatch: () => set({ grooveLatch: !get().grooveLatch }),
+  mutatePattern: () => set({ patternSeed: get().patternSeed + 1 }),
   setSensitivity: (sensitivity) => set({ sensitivity }),
   setMasterVolumeDb: (masterVolumeDb) => set({ masterVolumeDb }),
   toggleMuted: () => set({ isMuted: !get().isMuted }),

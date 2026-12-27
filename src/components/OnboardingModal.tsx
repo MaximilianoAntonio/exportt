@@ -36,7 +36,7 @@ export function OnboardingModal() {
       <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
         <div>
           <p className="text-xs font-medium tracking-wider text-amber-400 uppercase">
-            Instrumento Corporal · Very Nervous System
+            Hard Industrial Techno · Very Nervous System
           </p>
           <h1 id={titleId} className="mt-1 text-2xl font-semibold tracking-tight text-zinc-50">
             exportt
@@ -48,8 +48,8 @@ export function OnboardingModal() {
       </div>
 
       <p className="mt-4 text-sm leading-relaxed text-zinc-300">
-        Tu cuerpo es el instrumento. El sistema traduce velocidad, aceleración, apertura espacial y
-        flujo visual en música cuantizada con latencia imperceptible y regreso orgánico al silencio.
+        Esculpe bombos Schranz a 152 BPM, rumble subgrave, ácido 303, yunques metálicos y drops con
+        el movimiento de tu cuerpo, o cambia al banco VNS Experimental cuando quieras texturas puras.
       </p>
 
       <ul className="mt-4 space-y-2.5 text-xs text-zinc-400">

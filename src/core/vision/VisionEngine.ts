@@ -24,6 +24,12 @@ const MODEL_PATHS: Record<VisionMode, { local: string; remote: string }> = {
   },
 };
 
+function isLocalNetworkHost(): boolean {
+  if (typeof window === 'undefined') return true;
+  const host = window.location.hostname;
+  return /^(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)$/.test(host);
+}
+
 function mirrorNormalizedList(list?: NormalizedLandmark[]): Point3D[] {
   if (!list || list.length === 0) return [];
   return list.map((lm) => ({
@@ -54,8 +60,15 @@ export class VisionEngine {
   private stream: MediaStream | null = null;
   private lastVideoTime = -1;
   private lastTimestampMs = 0;
-  private isInitializing = false;
+  private lastDetectWallMs = 0;
+  private initPromise: Promise<'GPU' | 'CPU'> | null = null;
+  private initPromiseMode: VisionMode | null = null;
   private onCameraDisconnectCallback: ((reason: string) => void) | null = null;
+
+  isReady(): boolean {
+    if (this.mode === 'pose') return this.poseLandmarker !== null;
+    return this.holisticLandmarker !== null;
+  }
 
   getDelegate(): 'GPU' | 'CPU' {
     return this.activeDelegate;
@@ -71,35 +84,60 @@ export class VisionEngine {
 
   private async getFileset() {
     if (this.visionFileset) return this.visionFileset;
-    try {
-      this.visionFileset = await FilesetResolver.forVisionTasks(LOCAL_WASM_PATH);
-    } catch {
-      this.visionFileset = await FilesetResolver.forVisionTasks(CDN_WASM_PATH);
+    const order = isLocalNetworkHost()
+      ? [LOCAL_WASM_PATH, CDN_WASM_PATH]
+      : [CDN_WASM_PATH, LOCAL_WASM_PATH];
+
+    for (const wasmPath of order) {
+      try {
+        this.visionFileset = await FilesetResolver.forVisionTasks(wasmPath);
+        return this.visionFileset;
+      } catch (err) {
+        if (wasmPath === order[order.length - 1]) throw err;
+      }
     }
-    return this.visionFileset;
+    throw new Error('No se pudo cargar el runtime WASM de MediaPipe.');
   }
 
-  private async resolveModelPath(mode: VisionMode): Promise<string> {
+  private getModelCandidates(mode: VisionMode): string[] {
     const candidate = MODEL_PATHS[mode];
-    try {
-      const res = await fetch(candidate.local, { method: 'HEAD' });
-      if (res.ok) return candidate.local;
-    } catch {
-      // Fallback a CDN remoto si el asset local no existe
-    }
-    return candidate.remote;
+    return isLocalNetworkHost()
+      ? [candidate.local, candidate.remote]
+      : [candidate.remote, candidate.local];
   }
 
   async initLandmarker(mode: VisionMode): Promise<'GPU' | 'CPU'> {
-    if (this.isInitializing) return this.activeDelegate;
-    this.isInitializing = true;
-    try {
-      this.closeLandmarkers();
-      this.mode = mode;
+    if (this.isReady() && this.mode === mode && !this.initPromise) {
+      return this.activeDelegate;
+    }
 
-      const fileset = await this.getFileset();
-      const modelAssetPath = await this.resolveModelPath(mode);
+    if (this.initPromise) {
+      if (this.initPromiseMode === mode) {
+        return this.initPromise;
+      }
+      await this.initPromise.catch(() => {});
+    }
 
+    this.initPromiseMode = mode;
+    this.initPromise = this.performInit(mode).finally(() => {
+      this.initPromise = null;
+      this.initPromiseMode = null;
+    });
+    return this.initPromise;
+  }
+
+  private async performInit(mode: VisionMode): Promise<'GPU' | 'CPU'> {
+    this.closeLandmarkers();
+    this.mode = mode;
+
+    const fileset = await this.getFileset();
+    const modelCandidates = this.getModelCandidates(mode);
+
+    // Permitir que el navegador pinte el escenario antes de compilar shaders WebGL
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    let lastErr: unknown = null;
+    for (const modelAssetPath of modelCandidates) {
       for (const delegate of ['GPU', 'CPU'] as const) {
         try {
           if (mode === 'pose') {
@@ -124,15 +162,12 @@ export class VisionEngine {
           this.activeDelegate = delegate;
           return delegate;
         } catch (err) {
-          if (delegate === 'CPU') {
-            throw err;
-          }
+          lastErr = err;
         }
       }
-      return this.activeDelegate;
-    } finally {
-      this.isInitializing = false;
     }
+
+    throw lastErr instanceof Error ? lastErr : new Error('Error cargando modelo MediaPipe.');
   }
 
   async startCamera(videoElement: HTMLVideoElement): Promise<void> {
@@ -144,15 +179,24 @@ export class VisionEngine {
 
     this.stopCamera();
 
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        width: { ideal: 640 },
-        height: { ideal: 480 },
-        frameRate: { ideal: 60, min: 30 },
-        facingMode: 'user',
-      },
-      audio: false,
-    });
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 60 },
+          facingMode: 'user',
+        },
+        audio: false,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'OverconstrainedError') {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      } else {
+        throw err;
+      }
+    }
 
     this.stream = stream;
     const track = stream.getVideoTracks()[0];
@@ -167,7 +211,25 @@ export class VisionEngine {
     videoElement.srcObject = stream;
     videoElement.muted = true;
     videoElement.playsInline = true;
-    await videoElement.play();
+    videoElement.autoplay = true;
+
+    const waitVideoReady = new Promise<void>((resolve) => {
+      if (videoElement.readyState >= 2) {
+        resolve();
+        return;
+      }
+      const onReady = () => {
+        videoElement.removeEventListener('loadeddata', onReady);
+        resolve();
+      };
+      videoElement.addEventListener('loadeddata', onReady);
+    });
+
+    await Promise.race([
+      Promise.all([videoElement.play().catch(() => {}), waitVideoReady]),
+      new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+    ]);
+
     this.lastVideoTime = -1;
   }
 
@@ -185,13 +247,17 @@ export class VisionEngine {
     videoElement: HTMLVideoElement,
     nowMs: number
   ): { result: VisionFrameResult | null; inferenceMs: number } {
-    if (this.isInitializing) return { result: null, inferenceMs: 0 };
+    if (this.initPromise || !this.isReady()) return { result: null, inferenceMs: 0 };
+    if (nowMs - this.lastDetectWallMs < 30) {
+      return { result: null, inferenceMs: 0 };
+    }
     if (videoElement.readyState < 2 || videoElement.videoWidth === 0) {
       return { result: null, inferenceMs: 0 };
     }
     if (videoElement.currentTime === this.lastVideoTime) {
       return { result: null, inferenceMs: 0 };
     }
+    this.lastDetectWallMs = nowMs;
     this.lastVideoTime = videoElement.currentTime;
 
     const timestampMs = Math.max(this.lastTimestampMs + 1, Math.round(nowMs));
@@ -223,7 +289,6 @@ export class VisionEngine {
         timestampMs
       );
       const inferenceMs = performance.now() - t0;
-      // Nota: Al espejar x -> 1-x, la mano izquierda en imagen espejada corresponde a la mano derecha del usuario
       return {
         inferenceMs,
         result: {

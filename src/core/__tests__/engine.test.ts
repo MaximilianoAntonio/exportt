@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { generateIndustrialPattern } from '../audio/IndustrialGrooveEngine';
 import { BodyMetricsProcessor } from '../kinematics/BodyMetrics';
 import { OneEuroFilter } from '../kinematics/OneEuroFilter';
 import { applyCurve, MappingEngine, mapRange } from '../mapping/MappingEngine';
+import { getPresetsByCategory, PRESETS } from '../mapping/presets';
 import { ScaleQuantizer } from '../mapping/ScaleQuantizer';
 import type { MappingRoute, Point3D, VisionFrameResult } from '../../types/engine.types';
 
@@ -125,6 +127,41 @@ describe('ScaleQuantizer', () => {
     q.setScale('F', 'hirajoshi');
     const hNote = q.quantizeNormalized(0.5, 3, 5);
     expect(['F', 'G', 'Ab', 'C', 'Db']).toContain(hNote.note.replace(/\d+/, ''));
+
+    q.setScale('E', 'locrian');
+    const subHz = q.getRootSubFrequency(1);
+    expect(subHz).toBeGreaterThanOrEqual(34);
+    expect(subHz).toBeLessThanOrEqual(65);
+  });
+});
+
+describe('IndustrialGrooveEngine & Presets', () => {
+  it('genera patrones de 16 pasos con bombos, rumble sidechain y mutación por semilla', () => {
+    const midiPool = [41, 42, 44, 46, 48, 49, 51];
+    for (const style of ['bunker-152', 'schranz-156', 'acid-999', 'ritual-snts'] as const) {
+      const p1 = generateIndustrialPattern(style, 1, midiPool);
+      const p2 = generateIndustrialPattern(style, 2, midiPool);
+
+      expect(p1.kick).toHaveLength(16);
+      expect(p1.rumblePump).toHaveLength(16);
+      expect(p1.acidMidi).toHaveLength(16);
+      expect(p1.kick[0]).toBe(1.0);
+      expect(p1.rumblePump.some((v) => v > 0.5)).toBe(true);
+      expect(JSON.stringify(p1)).not.toBe(JSON.stringify(p2));
+    }
+  });
+
+  it('expone 4 presets Hard Industrial Techno y 4 presets VNS con rutas válidas', () => {
+    const industrial = getPresetsByCategory('industrial');
+    const vns = getPresetsByCategory('vns');
+    expect(industrial).toHaveLength(4);
+    expect(vns).toHaveLength(4);
+
+    const ids = new Set(PRESETS.map((p) => p.id));
+    expect(ids.size).toBe(8);
+    for (const preset of PRESETS) {
+      expect(preset.routes.length).toBeGreaterThan(0);
+    }
   });
 });
 

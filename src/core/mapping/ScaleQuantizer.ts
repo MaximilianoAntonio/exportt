@@ -22,11 +22,13 @@ export const AVAILABLE_ROOTS = [
 ] as const;
 
 export const AVAILABLE_SCALES = [
+  { id: 'phrygian', label: 'Frigia (Oscura)' },
+  { id: 'locrian', label: 'Locria (Industrial)' },
+  { id: 'harmonic minor', label: 'Menor Armónica' },
   { id: 'minor pentatonic', label: 'Pentatónica Menor' },
   { id: 'major pentatonic', label: 'Pentatónica Mayor' },
   { id: 'dorian', label: 'Dórica' },
   { id: 'lydian', label: 'Lidia' },
-  { id: 'phrygian', label: 'Frigia' },
   { id: 'hirajoshi', label: 'Hirajoshi' },
   { id: 'minor', label: 'Menor Natural' },
   { id: 'major', label: 'Mayor' },
@@ -49,6 +51,19 @@ export class ScaleQuantizer {
 
   getScaleInfo(): { root: string; scaleName: string } {
     return { root: this.root, scaleName: this.scaleName };
+  }
+
+  getRootSubFrequency(octave = 1): number {
+    const freq = Note.freq(`${this.root}${octave}`) ?? 43.65;
+    return Math.max(34, Math.min(65, freq));
+  }
+
+  getScaleMidiPool(minOctave = 2, maxOctave = 4): number[] {
+    const minMidi = (minOctave + 1) * 12;
+    const maxMidi = (maxOctave + 1) * 12 + 11;
+    return this.notePool
+      .filter((n) => n.midi >= minMidi && n.midi <= maxMidi)
+      .map((n) => n.midi);
   }
 
   private rebuildPool(): void {

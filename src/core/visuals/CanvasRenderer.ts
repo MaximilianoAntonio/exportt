@@ -30,6 +30,11 @@ const POSE_BONES: [number, number][] = [
   [28, 32],
 ];
 
+const RGB_AMBER = '245, 158, 11';
+const RGB_SKY = '56, 189, 248';
+const RGB_ZINC = '161, 161, 170';
+const RGB_LIGHT = '250, 250, 250';
+
 interface TrailPoint {
   x: number;
   y: number;
@@ -45,6 +50,7 @@ interface Particle {
   maxLife: number;
   size: number;
   color: string;
+  rgb: string;
 }
 
 export class CanvasRenderer {
@@ -86,6 +92,8 @@ export class CanvasRenderer {
     if (rect.width === 0 || rect.height === 0) return;
 
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    // Limitar DPR a 1.25 para mantener 60 FPS fluidos incluso en pantallas Retina/4K
+    this.dpr = Math.min(1.25, window.devicePixelRatio || 1);
     this.logicalWidth = rect.width;
     this.logicalHeight = rect.height;
     this.canvas.width = Math.round(rect.width * this.dpr);
@@ -103,6 +111,7 @@ export class CanvasRenderer {
       alpha: 0.95,
     });
     if (this.cues.length > 18) {
+    if (this.cues.length > 14) {
       this.cues.shift();
     }
   }
@@ -118,12 +127,16 @@ export class CanvasRenderer {
     motion: MotionGridSnapshot;
     fftData: Float32Array;
     waveformData: Float32Array;
+    kickPulse?: number;
+    tensionActive?: boolean;
   }): void {
     const ctx = this.ctx;
     if (!ctx) return;
 
     const w = this.logicalWidth;
     const h = this.logicalHeight;
+    const kickPulse = params.kickPulse ?? 0;
+    const tensionActive = params.tensionActive ?? false;
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -132,8 +145,23 @@ export class CanvasRenderer {
     const box = this.computeStageBox(params.video, params.useCameraVideo, w, h);
 
     // Fondo base
-    ctx.fillStyle = params.mode === 'rokeby-void' || params.mode === 'performance' ? '#050507' : '#09090b';
+    ctx.fillStyle =
+      params.mode === 'rokeby-void' ||
+      params.mode === 'performance' ||
+      params.mode === 'industrial-strobe'
+        ? '#040406'
+        : '#09090b';
     ctx.fillRect(0, 0, w, h);
+
+    // Pulso sutil de búnker al golpear el bombo (respetando prefers-reduced-motion)
+    if (params.mode === 'industrial-strobe' && !this.reducedMotion && kickPulse > 0.08) {
+      ctx.fillStyle = tensionActive
+        ? `rgba(245, 158, 11, ${(kickPulse * 0.08).toFixed(3)})`
+        : `rgba(239, 68, 68, ${(kickPulse * 0.1).toFixed(3)})`;
+        ? `rgba(245, 158, 11, ${(kickPulse * 0.08).toFixed(2)})`
+        : `rgba(239, 68, 68, ${(kickPulse * 0.1).toFixed(2)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     // Video espejado si corresponde
     if (params.useCameraVideo && params.video && params.video.readyState >= 2) {
@@ -142,9 +170,11 @@ export class CanvasRenderer {
           ? 0.44
           : params.mode === 'spatial-zones'
             ? 0.24
-            : params.mode === 'performance'
-              ? 0.1
-              : 0;
+            : params.mode === 'industrial-strobe'
+              ? 0.22
+              : params.mode === 'performance'
+                ? 0.1
+                : 0;
 
       if (videoAlpha > 0) {
         ctx.save();
@@ -156,9 +186,27 @@ export class CanvasRenderer {
       }
     }
 
-    // Capa MotionGrid (sutil en analytic, luminosa en rokeby-void)
-    if (params.mode === 'rokeby-void' || params.mode === 'analytic') {
-      this.drawMotionGrid(ctx, params.motion, box, params.mode === 'rokeby-void' ? 0.55 : 0.2);
+    // Capa MotionGrid (sutil en analytic, luminosa en rokeby-void / industrial)
+    if (
+      params.mode === 'rokeby-void' ||
+      params.mode === 'analytic' ||
+      params.mode === 'industrial-strobe'
+      params.motion.globalMotion >= 0.03 &&
+      (params.mode === 'rokeby-void' ||
+        params.mode === 'analytic' ||
+        params.mode === 'industrial-strobe')
+    ) {
+      this.drawMotionGrid(
+        ctx,
+        params.motion,
+        box,
+        params.mode === 'rokeby-void' ? 0.55 : params.mode === 'industrial-strobe' ? 0.28 : 0.2
+        params.mode === 'rokeby-void' ? 0.52 : params.mode === 'industrial-strobe' ? 0.26 : 0.2
+      );
+    }
+
+    if (params.mode === 'industrial-strobe') {
+      this.drawIndustrialBunker(ctx, w, h, kickPulse, tensionActive, params.fftData, params.metrics);
     }
 
     // Capa Zonas Espaciales
@@ -168,7 +216,11 @@ export class CanvasRenderer {
 
     // Estelas cinéticas y partículas
     this.updateAndDrawTrails(ctx, params.metrics, box, params.mode);
-    if (params.mode === 'rokeby-void' || params.mode === 'performance') {
+    if (
+      params.mode === 'rokeby-void' ||
+      params.mode === 'performance' ||
+      params.mode === 'industrial-strobe'
+    ) {
       this.updateAndDrawParticles(ctx, params.metrics, params.fftData, box);
       this.drawWaveformHorizon(ctx, params.waveformData, params.metrics.kineticEnergy, w, h);
     }
@@ -182,7 +234,7 @@ export class CanvasRenderer {
         params.rightHandLandmarks,
         params.metrics,
         box,
-        params.mode === 'performance' ? 0.45 : 0.92
+        params.mode === 'performance' ? 0.45 : params.mode === 'industrial-strobe' ? 0.85 : 0.92
       );
     } else if (params.poseLandmarks.length > 0 && params.mode === 'rokeby-void') {
       this.drawSkeleton(
@@ -198,6 +250,9 @@ export class CanvasRenderer {
 
     // Anillos de disparo / triggers
     this.updateAndDrawCues(ctx, box);
+    if (this.cues.length > 0) {
+      this.updateAndDrawCues(ctx, box);
+    }
 
     ctx.restore();
   }
@@ -223,6 +278,71 @@ export class CanvasRenderer {
     return { x: (w - drawW) * 0.5, y: 0, w: drawW, h: drawH };
   }
 
+  private drawIndustrialBunker(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    kickPulse: number,
+    tensionActive: boolean,
+    fftData: Float32Array,
+    metrics: BodyMetricsSnapshot
+  ): void {
+    ctx.save();
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const minDim = Math.min(w, h);
+
+    // Anillo de choque del bombo + marco industrial de búnker
+    const baseRadius = minDim * (0.2 + kickPulse * 0.14);
+    ctx.strokeStyle = tensionActive
+      ? 'rgba(245, 158, 11, 0.78)'
+      : `rgba(239, 68, 68, ${(0.28 + kickPulse * 0.65).toFixed(3)})`;
+      : `rgba(239, 68, 68, ${(0.28 + kickPulse * 0.65).toFixed(2)})`;
+    ctx.lineWidth = 1.5 + kickPulse * 4.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Retícula geométrica lateral
+    ctx.strokeStyle = 'rgba(244, 244, 245, 0.12)';
+    ctx.lineWidth = 1;
+    const margin = 28;
+    ctx.strokeRect(margin, margin, w - margin * 2, h - margin * 2);
+
+    // Barras FFT de sub-bajo laterales simétricas
+    const barCount = Math.min(20, fftData.length);
+    const barCount = Math.min(16, fftData.length);
+    for (let i = 0; i < barCount; i++) {
+      const norm = Math.max(0, Math.min(1, (fftData[i] + 95) / 68));
+      const barW = 14 + norm * 88;
+      const y = h * 0.2 + (i / Math.max(1, barCount - 1)) * (h * 0.6);
+      ctx.fillStyle =
+        i < 5
+          ? `rgba(239, 68, 68, ${(0.25 + norm * 0.65).toFixed(3)})`
+          : `rgba(245, 158, 11, ${(0.15 + norm * 0.45).toFixed(3)})`;
+        i < 4
+          ? `rgba(239, 68, 68, ${(0.25 + norm * 0.65).toFixed(2)})`
+          : `rgba(245, 158, 11, ${(0.15 + norm * 0.45).toFixed(2)})`;
+      ctx.fillRect(margin, y, barW, 4);
+      ctx.fillRect(w - margin - barW, y, barW, 4);
+    }
+
+    // Banner de breakdown corporal activo
+    if (tensionActive) {
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.92)';
+      ctx.font = '700 13px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('TENSIÓN ACTIVA · BAJA LOS BRAZOS PARA EL DROP', cx, 78);
+    } else if (metrics.hasPose) {
+      ctx.fillStyle = 'rgba(161, 161, 170, 0.45)';
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('BRAZOS ARRIBA = HIGHPASS RISER · BAJAR = DROP', cx, 78);
+    }
+
+    ctx.restore();
+  }
+
   private drawMotionGrid(
     ctx: CanvasRenderingContext2D,
     motion: MotionGridSnapshot,
@@ -238,7 +358,27 @@ export class CanvasRenderer {
         if (val < 0.06) continue;
         ctx.fillStyle = `rgba(245, 158, 11, ${(val * maxAlpha).toFixed(3)})`;
         ctx.fillRect(box.x + col * cellW + 1, box.y + row * cellH + 1, cellW - 2, cellH - 2);
+    // Dibujo por lotes (3 niveles de intensidad -> solo 3 llamadas fill() máximo)
+    const buckets: [number, number, number][] = [
+      [0.12, 0.32, maxAlpha * 0.3],
+      [0.32, 0.62, maxAlpha * 0.6],
+      [0.62, 1.01, maxAlpha],
+    ];
+
+    for (const [minV, maxV, alpha] of buckets) {
+      ctx.fillStyle = `rgba(${RGB_AMBER}, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      let hasRect = false;
+      for (let row = 0; row < motion.rows; row++) {
+        for (let col = 0; col < motion.cols; col++) {
+          const val = motion.cells[row * motion.cols + col];
+          if (val >= minV && val < maxV) {
+            ctx.rect(box.x + col * cellW + 1, box.y + row * cellH + 1, cellW - 2, cellH - 2);
+            hasRect = true;
+          }
+        }
       }
+      if (hasRect) ctx.fill();
     }
   }
 
@@ -269,6 +409,7 @@ export class CanvasRenderer {
       ctx.stroke();
 
       ctx.fillStyle = this.hexToRgba('#f4f4f5', state.active ? 0.95 : 0.65);
+      ctx.fillStyle = state.active ? 'rgba(244, 244, 245, 0.95)' : 'rgba(244, 244, 245, 0.65)';
       ctx.fillText(def.label, zx + 10, zy + 10);
     }
     ctx.restore();
@@ -289,6 +430,7 @@ export class CanvasRenderer {
     ctx.lineWidth = 2.2;
     ctx.strokeStyle = 'rgba(228, 228, 231, 0.72)';
 
+    ctx.beginPath();
     for (const [aIdx, bIdx] of POSE_BONES) {
       const a = pose[aIdx];
       const b = pose[bIdx];
@@ -298,6 +440,7 @@ export class CanvasRenderer {
       ctx.lineTo(box.x + b.x * box.w, box.y + b.y * box.h);
       ctx.stroke();
     }
+    ctx.stroke();
 
     // Puntos de articulación
     for (let i = 0; i < pose.length; i++) {
@@ -315,14 +458,23 @@ export class CanvasRenderer {
     for (const hand of [leftHand, rightHand]) {
       if (hand.length < 21) continue;
       ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.beginPath();
       for (const pt of hand) {
         ctx.beginPath();
         ctx.arc(box.x + pt.x * box.w, box.y + pt.y * box.h, 2.2, 0, Math.PI * 2);
         ctx.fill();
+        const hx = box.x + pt.x * box.w;
+        const hy = box.y + pt.y * box.h;
+        ctx.moveTo(hx + 2.2, hy);
+        ctx.arc(hx, hy, 2.2, 0, Math.PI * 2);
       }
+      ctx.fill();
     }
 
     // Vectores de velocidad en muñecas
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
     for (const wrist of [metrics.joints.leftWrist, metrics.joints.rightWrist]) {
       if (!wrist.visible || wrist.speed < 0.05) continue;
       const sx = box.x + wrist.x * box.w;
@@ -334,7 +486,9 @@ export class CanvasRenderer {
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx + wrist.vx * scaleVec, sy + wrist.vy * scaleVec);
       ctx.stroke();
+      ctx.lineTo(sx + wrist.vx * 26, sy + wrist.vy * 26);
     }
+    ctx.stroke();
 
     ctx.restore();
   }
@@ -347,6 +501,7 @@ export class CanvasRenderer {
   ): void {
     const keys: ('leftWrist' | 'rightWrist' | 'head')[] = ['leftWrist', 'rightWrist', 'head'];
     const maxLen = this.reducedMotion ? 6 : mode === 'rokeby-void' ? 28 : 16;
+    const maxLen = this.reducedMotion ? 6 : mode === 'rokeby-void' ? 22 : 14;
 
     for (const key of keys) {
       const j = metrics.joints[key];
@@ -364,11 +519,14 @@ export class CanvasRenderer {
       if (list.length < 2) continue;
 
       const baseColor = key === 'rightWrist' ? '#f59e0b' : key === 'leftWrist' ? '#38bdf8' : '#a1a1aa';
+      const rgb = key === 'rightWrist' ? RGB_AMBER : key === 'leftWrist' ? RGB_SKY : RGB_ZINC;
+      const alphaScale = mode === 'rokeby-void' ? 0.85 : 0.45;
       for (let i = 1; i < list.length; i++) {
         const prev = list[i - 1];
         const curr = list[i];
         const progress = i / list.length;
         ctx.strokeStyle = this.hexToRgba(baseColor, progress * (mode === 'rokeby-void' ? 0.85 : 0.45));
+        ctx.strokeStyle = `rgba(${rgb}, ${(progress * alphaScale).toFixed(2)})`;
         ctx.lineWidth = 1.5 + progress * curr.energy * 6;
         ctx.beginPath();
         ctx.moveTo(prev.x, prev.y);
@@ -396,6 +554,9 @@ export class CanvasRenderer {
       for (const limb of [metrics.joints.leftWrist, metrics.joints.rightWrist]) {
         if (!limb.visible || limb.speed < 0.12) continue;
         const count = limb.speed > 0.45 ? 3 : 1;
+        if (!limb.visible || limb.speed < 0.14) continue;
+        const count = limb.speed > 0.5 ? 2 : 1;
+        const rgb = limb === metrics.joints.rightWrist ? RGB_AMBER : RGB_SKY;
         for (let i = 0; i < count; i++) {
           this.particles.push({
             x: box.x + limb.x * box.w,
@@ -406,6 +567,9 @@ export class CanvasRenderer {
             maxLife: 0.55 + Math.random() * 0.45,
             size: 1.8 + limb.speed * 3.5 + bassBoost * 2.5,
             color: limb === metrics.joints.rightWrist ? '#f59e0b' : '#38bdf8',
+            maxLife: 0.5 + Math.random() * 0.4,
+            size: 1.8 + limb.speed * 3.2 + bassBoost * 2.2,
+            rgb,
           });
         }
       }
@@ -413,6 +577,8 @@ export class CanvasRenderer {
 
     if (this.particles.length > 220) {
       this.particles.splice(0, this.particles.length - 220);
+    if (this.particles.length > 72) {
+      this.particles.splice(0, this.particles.length - 72);
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -422,11 +588,13 @@ export class CanvasRenderer {
       p.vx *= 0.96;
       p.vy *= 0.96;
       p.life -= 0.022 / p.maxLife;
+      p.life -= 0.028 / p.maxLife;
       if (p.life <= 0) {
         this.particles.splice(i, 1);
         continue;
       }
       ctx.fillStyle = this.hexToRgba(p.color, p.life * 0.8);
+      ctx.fillStyle = `rgba(${p.rgb}, ${(p.life * 0.78).toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
       ctx.fill();
@@ -446,9 +614,12 @@ export class CanvasRenderer {
 
     ctx.save();
     ctx.strokeStyle = `rgba(245, 158, 11, ${0.15 + kineticEnergy * 0.45})`;
+    ctx.strokeStyle = `rgba(${RGB_AMBER}, ${(0.15 + kineticEnergy * 0.45).toFixed(2)})`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let i = 0; i < waveform.length; i++) {
+    const step = 2;
+    for (let i = 0; i < waveform.length; i += step) {
       const x = (i / (waveform.length - 1)) * w;
       const y = baseY + waveform[i] * amp;
       if (i === 0) ctx.moveTo(x, y);
@@ -470,6 +641,7 @@ export class CanvasRenderer {
       const c = this.cues[i];
       c.radius += this.reducedMotion ? 1 : 2.2;
       c.alpha -= 0.032;
+      c.alpha -= 0.036;
       if (c.alpha <= 0) {
         this.cues.splice(i, 1);
         continue;
@@ -483,6 +655,7 @@ export class CanvasRenderer {
       ctx.stroke();
 
       ctx.fillStyle = this.hexToRgba('#fafafa', c.alpha);
+      ctx.fillStyle = `rgba(${RGB_LIGHT}, ${c.alpha.toFixed(2)})`;
       ctx.fillText(c.label, cx, cy - c.radius - 6);
     }
     ctx.restore();
@@ -495,6 +668,7 @@ export class CanvasRenderer {
     const g = (num >> 8) & 255;
     const b = num & 255;
     return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+    return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(2)})`;
   }
 
   dispose(): void {

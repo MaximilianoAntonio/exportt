@@ -5,11 +5,15 @@ import { MappingEditor } from './components/MappingEditor';
 import { OnboardingModal } from './components/OnboardingModal';
 import { StageCanvas } from './components/StageCanvas';
 import { coreEngine } from './core/CoreEngine';
-import { PRESETS } from './core/mapping/presets';
+import { getPresetsByCategory } from './core/mapping/presets';
 import { useAppStore } from './store/useAppStore';
 
 export function App() {
   useEffect(() => {
+    const preloadTimer = window.setTimeout(() => {
+      coreEngine.preloadVision();
+    }, 400);
+
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -32,8 +36,13 @@ export function App() {
         state.toggleMuted();
       } else if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
         const idx = Number(e.key) - 1;
-        const preset = PRESETS[idx];
+        const list = getPresetsByCategory(state.activeCategory);
+        const preset = list[idx];
         if (preset) state.selectPreset(preset.id);
+      } else if (e.key === 'b' || e.key === 'B') {
+        state.toggleSequencerRunning();
+      } else if (e.key === 'm' || e.key === 'M') {
+        state.mutatePattern();
       } else if (e.key === 'v' || e.key === 'V') {
         state.cycleVisualMode();
       } else if (e.key === 'h' || e.key === 'H') {
@@ -47,6 +56,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.clearTimeout(preloadTimer);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, []);

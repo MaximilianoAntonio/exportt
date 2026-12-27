@@ -5,8 +5,12 @@ import {
   Download,
   Eye,
   EyeOff,
+  Flame,
   Gauge,
+  Pause,
+  Play,
   Radio,
+  Shuffle,
   SlidersHorizontal,
   Square,
   Target,
@@ -14,28 +18,216 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useId } from 'react';
+import { memo, useId } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { coreEngine } from '../core/CoreEngine';
-import { PRESETS } from '../core/mapping/presets';
+import { getPresetsByCategory } from '../core/mapping/presets';
 import { AVAILABLE_ROOTS, AVAILABLE_SCALES } from '../core/mapping/ScaleQuantizer';
 import { useAppStore } from '../store/useAppStore';
 import type { VisualMode } from '../types/engine.types';
 
 const VISUAL_MODES: { id: VisualMode; label: string }[] = [
+  { id: 'industrial-strobe', label: 'Búnker' },
   { id: 'analytic', label: 'Espejo' },
   { id: 'rokeby-void', label: 'Vacío Rokeby' },
   { id: 'spatial-zones', label: 'Zonas' },
   { id: 'performance', label: 'Performance' },
 ];
 
+const TopTelemetryStatus = memo(function TopTelemetryStatus({
+  isCameraMode,
+  isIndustrial,
+}: {
+  isCameraMode: boolean;
+  isIndustrial: boolean;
+}) {
+  const telemetry = useAppStore((s) => s.telemetry);
+
+  return (
+    <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-zinc-950/85 px-3 py-2 text-xs backdrop-blur-md">
+      <span className="font-semibold tracking-tight text-zinc-100">exportt</span>
+      <span className="text-zinc-600" aria-hidden="true">
+        |
+      </span>
+      <span className="tabular-nums text-emerald-400">
+        {isCameraMode && !telemetry.visionReady
+          ? `${telemetry.fps} FPS · Cargando IA…`
+          : `${telemetry.fps} FPS · ${telemetry.inferenceMs} ms (${telemetry.delegate})`}
+      </span>
+      <span className="text-zinc-600" aria-hidden="true">
+        |
+      </span>
+      <span className="tabular-nums text-zinc-300">
+        Nota: <strong className="text-amber-400">{telemetry.activeNoteLabel}</strong>
+      </span>
+      {telemetry.tensionActive && (
+        <span className="rounded-md border border-amber-500/50 bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-200">
+          TENSIÓN · DROP LISTO
+        </span>
+      )}
+      {telemetry.isStillSilent && !isIndustrial && (
+        <span className="rounded-md border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-400">
+          Quietud · Silencio
+        </span>
+      )}
+    </div>
+  );
+});
+
+const RecordActionGroup = memo(function RecordActionGroup() {
+  const { isRecording, recordingSeconds, lastRecordingUrl } = useAppStore(
+    useShallow((s) => ({
+      isRecording: s.isRecording,
+      recordingSeconds: s.recordingSeconds,
+      lastRecordingUrl: s.lastRecordingUrl,
+    }))
+  );
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => void coreEngine.toggleRecording()}
+        aria-pressed={isRecording}
+        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-amber-400 ${
+          isRecording ? 'bg-rose-500/25 text-rose-200' : 'text-zinc-200 hover:bg-white/10'
+        }`}
+      >
+        {isRecording ? (
+          <>
+            <Square className="h-3.5 w-3.5 fill-rose-400 text-rose-400" aria-hidden="true" />
+            <span>Detener ({recordingSeconds.toFixed(0)}s)</span>
+          </>
+        ) : (
+          <>
+            <Radio className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+            <span>Grabar (R)</span>
+          </>
+        )}
+      </button>
+
+      {lastRecordingUrl && !isRecording && (
+        <a
+          href={lastRecordingUrl}
+          download={`exportt-${Date.now()}.webm`}
+          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 focus-visible:ring-2 focus-visible:ring-amber-400"
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Descargar</span>
+        </a>
+      )}
+    </>
+  );
+});
+
+const SequencerStepLeds = memo(function SequencerStepLeds() {
+  const currentStep = useAppStore((s) => s.telemetry.currentStep);
+  return (
+    <div className="hidden items-center gap-1 sm:flex" aria-label="Secuenciador de 16 pasos">
+      {Array.from({ length: 16 }, (_, step) => {
+        const active = currentStep === step;
+        const isDownbeat = step % 4 === 0;
+        return (
+          <span
+            key={step}
+            className={`h-2.5 w-2 rounded-xs ${
+              active
+                ? isDownbeat
+                  ? 'bg-rose-400'
+                  : 'bg-amber-400'
+                : isDownbeat
+                  ? 'bg-zinc-600'
+                  : 'bg-zinc-800'
+            }`}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
+const DebugKinematicsPanel = memo(function DebugKinematicsPanel() {
+  const telemetry = useAppStore((s) => s.telemetry);
+  return (
+    <aside
+      aria-label="Telemetría cinemática en tiempo real"
+      className="fixed top-20 left-4 z-20 w-64 rounded-xl border border-white/10 bg-zinc-950/88 p-3.5 text-xs backdrop-blur-md"
+    >
+      <div className="mb-2.5 flex items-center justify-between text-zinc-300">
+        <span className="flex items-center gap-1.5 font-semibold">
+          <Activity className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+          Cinemática 1€
+        </span>
+        <span className="tabular-nums text-[11px] text-zinc-400">
+          Trigger: {telemetry.lastTriggerLabel}
+        </span>
+      </div>
+      <div className="space-y-2">
+        <MeterBar label="Energía Global" value={telemetry.kineticEnergy} color="bg-amber-400" />
+        <MeterBar label="Vel. Mano Izq" value={telemetry.leftWristSpeed} color="bg-sky-400" />
+        <MeterBar label="Vel. Mano Der" value={telemetry.rightWristSpeed} color="bg-amber-500" />
+        <MeterBar label="Apertura (Wingspan)" value={telemetry.wingspan} color="bg-emerald-400" />
+        <MeterBar label="MotionGrid (Píxeles)" value={telemetry.motionGlobal} color="bg-violet-400" />
+      </div>
+    </aside>
+  );
+});
+
 export function ControlDock() {
   const rootId = useId();
   const scaleId = useId();
   const sensId = useId();
   const volId = useId();
+  const bpmId = useId();
+  const driveId = useId();
   const midiToggleId = useId();
   const midiOutId = useId();
 
   const state = useAppStore();
+  // Suscripción selectiva sin telemetry ni recordingSeconds -> cero re-renders a 15 FPS
+  const state = useAppStore(
+    useShallow((s) => ({
+      engineStatus: s.engineStatus,
+      uiVisible: s.uiVisible,
+      inputSourceMode: s.inputSourceMode,
+      visionMode: s.visionMode,
+      visualMode: s.visualMode,
+      activeCategory: s.activeCategory,
+      activePresetId: s.activePresetId,
+      rootNote: s.rootNote,
+      scaleName: s.scaleName,
+      sequencerRunning: s.sequencerRunning,
+      bpm: s.bpm,
+      brutalityDrive: s.brutalityDrive,
+      grooveLatch: s.grooveLatch,
+      sensitivity: s.sensitivity,
+      masterVolumeDb: s.masterVolumeDb,
+      isMuted: s.isMuted,
+      showDebugHud: s.showDebugHud,
+      midiEnabled: s.midiEnabled,
+      midiOutputs: s.midiOutputs,
+      selectedMidiOutputId: s.selectedMidiOutputId,
+      enabledRouteCount: s.routes.filter((r) => r.enabled).length,
+      setUiVisible: s.setUiVisible,
+      setCalibrating: s.setCalibrating,
+      toggleDebugHud: s.toggleDebugHud,
+      toggleMuted: s.toggleMuted,
+      setActiveCategory: s.setActiveCategory,
+      setVisualMode: s.setVisualMode,
+      selectPreset: s.selectPreset,
+      toggleSequencerRunning: s.toggleSequencerRunning,
+      setBpm: s.setBpm,
+      setBrutalityDrive: s.setBrutalityDrive,
+      mutatePattern: s.mutatePattern,
+      toggleGrooveLatch: s.toggleGrooveLatch,
+      setScale: s.setScale,
+      setSensitivity: s.setSensitivity,
+      setMasterVolumeDb: s.setMasterVolumeDb,
+      setSelectedMidiOutputId: s.setSelectedMidiOutputId,
+      setMappingEditorOpen: s.setMappingEditorOpen,
+    }))
+  );
+
   if (state.engineStatus !== 'running') return null;
 
   if (!state.uiVisible) {
@@ -53,6 +245,8 @@ export function ControlDock() {
   }
 
   const { telemetry } = state;
+  const visiblePresets = getPresetsByCategory(state.activeCategory);
+  const isIndustrial = state.activeCategory === 'industrial';
 
   return (
     <>
@@ -64,7 +258,9 @@ export function ControlDock() {
             |
           </span>
           <span className="tabular-nums text-emerald-400">
-            {telemetry.fps} FPS · {telemetry.inferenceMs} ms ({telemetry.delegate})
+            {state.inputSourceMode === 'camera' && !telemetry.visionReady
+              ? `${telemetry.fps} FPS · Cargando IA…`
+              : `${telemetry.fps} FPS · ${telemetry.inferenceMs} ms (${telemetry.delegate})`}
           </span>
           <span className="text-zinc-600" aria-hidden="true">
             |
@@ -72,12 +268,21 @@ export function ControlDock() {
           <span className="tabular-nums text-zinc-300">
             Nota: <strong className="text-amber-400">{telemetry.activeNoteLabel}</strong>
           </span>
-          {telemetry.isStillSilent && (
+          {telemetry.tensionActive && (
+            <span className="rounded-md border border-amber-500/50 bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-200">
+              TENSIÓN · DROP LISTO
+            </span>
+          )}
+          {telemetry.isStillSilent && !isIndustrial && (
             <span className="rounded-md border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-400">
               Quietud · Silencio
             </span>
           )}
         </div>
+        <TopTelemetryStatus
+          isCameraMode={state.inputSourceMode === 'camera'}
+          isIndustrial={isIndustrial}
+        />
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-950/85 p-1.5 backdrop-blur-md">
           <button
@@ -150,6 +355,7 @@ export function ControlDock() {
               </>
             )}
           </button>
+          <RecordActionGroup />
 
           {state.lastRecordingUrl && !state.isRecording && (
             <a
@@ -214,37 +420,49 @@ export function ControlDock() {
           </div>
         </aside>
       )}
+      {state.showDebugHud && <DebugKinematicsPanel />}
 
-      {/* Dock inferior de Presets, Escalas, Visión, MIDI y Editor */}
+      {/* Dock inferior de Presets, Secuenciador Techno, Escalas, Visión, MIDI y Editor */}
       <nav
         aria-label="Panel de control del sintetizador corporal"
         className="fixed inset-x-0 bottom-0 z-20 p-3 sm:p-4"
       >
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 rounded-2xl border border-white/10 bg-zinc-950/90 p-3.5 shadow-2xl backdrop-blur-md">
-          {/* Fila 1: Presets + Modos Visuales */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Presets musicales">
-              {PRESETS.map((preset, idx) => {
-                const active = state.activePresetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => state.selectPreset(preset.id)}
-                    aria-pressed={active}
-                    className={`cursor-pointer rounded-xl border px-3 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                      active
-                        ? 'border-amber-500/60 bg-amber-500/15 text-amber-100'
-                        : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800'
-                    }`}
-                  >
-                    <div className="text-xs font-semibold">
-                      {idx + 1}. {preset.name}
-                    </div>
-                    <div className="text-[11px] text-zinc-400">{preset.subtitle}</div>
-                  </button>
-                );
-              })}
+        <div className="mx-auto flex max-w-6xl flex-col gap-2.5 rounded-2xl border border-white/10 bg-zinc-950/92 p-3.5 shadow-2xl backdrop-blur-md">
+          {/* Fila 0: Banco (Hard Industrial vs VNS) + Modos Visuales */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-white/10 bg-zinc-900 p-0.5" role="group" aria-label="Banco de sonidos">
+            <div
+              className="inline-flex rounded-xl border border-white/10 bg-zinc-900 p-0.5"
+              role="group"
+              aria-label="Banco de sonidos"
+            >
+              <button
+                type="button"
+                onClick={() => state.setActiveCategory('industrial')}
+                aria-pressed={isIndustrial}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                  isIndustrial
+                    ? 'bg-rose-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                  isIndustrial ? 'bg-rose-600 text-white' : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                Industrial Hard Techno
+              </button>
+              <button
+                type="button"
+                onClick={() => state.setActiveCategory('vns')}
+                aria-pressed={!isIndustrial}
+                className={`cursor-pointer rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                  !isIndustrial
+                    ? 'bg-amber-500 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                  !isIndustrial ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                VNS Experimental
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Modos visuales">
@@ -256,7 +474,7 @@ export function ControlDock() {
                     type="button"
                     onClick={() => state.setVisualMode(vm.id)}
                     aria-pressed={active}
-                    className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-amber-400 ${
                       active
                         ? 'bg-zinc-100 text-zinc-950'
                         : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
@@ -269,8 +487,154 @@ export function ControlDock() {
             </div>
           </div>
 
+          {/* Fila 1: 4 Presets del banco activo */}
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label="Presets musicales">
+          <div
+            className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+            role="group"
+            aria-label="Presets musicales"
+          >
+            {visiblePresets.map((preset, idx) => {
+              const active = state.activePresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => state.selectPreset(preset.id)}
+                  aria-pressed={active}
+                  className={`cursor-pointer rounded-xl border px-3 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                    active
+                      ? isIndustrial
+                        ? 'border-rose-500/70 bg-rose-500/15 text-rose-100'
+                        : 'border-amber-500/60 bg-amber-500/15 text-amber-100'
+                      : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800'
+                  }`}
+                >
+                  <div className="truncate text-xs font-semibold">
+                    {idx + 1}. {preset.name}
+                  </div>
+                  <div className="truncate text-[11px] text-zinc-400">{preset.subtitle}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Fila 1B: Secuenciador Techno de 16 pasos + Brutalidad */}
+          {isIndustrial && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/20 bg-zinc-900/65 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => state.toggleSequencerRunning()}
+                  aria-pressed={state.sequencerRunning}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                    state.sequencerRunning
+                      ? 'bg-rose-600 text-white hover:bg-rose-500'
+                      : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                  }`}
+                >
+                  {state.sequencerRunning ? (
+                    <>
+                      <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Beat ON (B)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Beat OFF (B)</span>
+                    </>
+                  )}
+                </button>
+
+                {/* Tira LED de 16 pasos */}
+                <div className="hidden items-center gap-1 sm:flex" aria-label="Secuenciador de 16 pasos">
+                  {Array.from({ length: 16 }, (_, step) => {
+                    const active = telemetry.currentStep === step;
+                    const isDownbeat = step % 4 === 0;
+                    return (
+                      <span
+                        key={step}
+                        className={`h-2.5 w-2 rounded-xs ${
+                          active
+                            ? isDownbeat
+                              ? 'bg-rose-400'
+                              : 'bg-amber-400'
+                            : isDownbeat
+                              ? 'bg-zinc-600'
+                              : 'bg-zinc-800'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+                <SequencerStepLeds />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <label htmlFor={bpmId} className="text-zinc-400">
+                    BPM
+                  </label>
+                  <input
+                    id={bpmId}
+                    type="range"
+                    min={125}
+                    max={175}
+                    step={1}
+                    value={state.bpm}
+                    onChange={(e) => state.setBpm(parseFloat(e.target.value))}
+                    className="w-20 cursor-pointer"
+                  />
+                  <span className="w-8 tabular-nums font-semibold text-rose-300">{state.bpm}</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label htmlFor={driveId} className="text-zinc-400">
+                    Brutalidad
+                  </label>
+                  <input
+                    id={driveId}
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={state.brutalityDrive}
+                    onChange={(e) => state.setBrutalityDrive(parseFloat(e.target.value))}
+                    className="w-20 cursor-pointer"
+                  />
+                  <span className="w-9 tabular-nums text-amber-300">
+                    {Math.round(state.brutalityDrive * 100)}%
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => state.mutatePattern()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/10 bg-zinc-950 px-2.5 py-1 text-zinc-200 hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-amber-400"
+                >
+                  <Shuffle className="h-3 w-3 text-amber-400" aria-hidden="true" />
+                  <span>Mutar Riff (M)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => state.toggleGrooveLatch()}
+                  aria-pressed={state.grooveLatch}
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+                    state.grooveLatch
+                      ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+                      : 'border-white/10 bg-zinc-950 text-zinc-400'
+                  }`}
+                  title="Si está activo, el bombo continúa mientras esculpes con las manos; si se apaga, la quietud frena el beat"
+                >
+                  {state.grooveLatch ? 'Groove Fijo' : 'Groove por Movimiento'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Fila 2: Escala, Sensibilidad, Volumen, Pose/Holistic, MIDI y Editor */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-2 text-xs">
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-1.5">
                 <label htmlFor={rootId} className="text-zinc-400">
@@ -371,7 +735,10 @@ export function ControlDock() {
                 </div>
               )}
 
-              <label htmlFor={midiToggleId} className="checkbox-fallback inline-flex cursor-pointer items-center gap-1.5 text-zinc-300">
+              <label
+                htmlFor={midiToggleId}
+                className="checkbox-fallback inline-flex cursor-pointer items-center gap-1.5 text-zinc-300"
+              >
                 <input
                   id={midiToggleId}
                   type="checkbox"
@@ -413,6 +780,7 @@ export function ControlDock() {
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                 <span>Rutas de Mapeo ({state.routes.filter((r) => r.enabled).length})</span>
+                <span>Rutas de Mapeo ({state.enabledRouteCount})</span>
               </button>
             </div>
           </div>

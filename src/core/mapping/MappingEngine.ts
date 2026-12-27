@@ -229,7 +229,12 @@ export class MappingEngine {
       const rawValue = readMetricValue(route.source, metrics, motion, gestures);
 
       if (route.mode === 'continuous') {
-        if (this.isStillSilent && (route.target.endsWith('.gain') || route.target === 'lead.pitch')) {
+        if (
+          this.isStillSilent &&
+          (route.target.endsWith('.gain') ||
+            route.target === 'lead.pitch' ||
+            route.target === 'industrial.screechGain')
+        ) {
           continue;
         }
         const { normalized, scaled } = mapRange(

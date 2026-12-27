@@ -31,7 +31,13 @@ export function StageCanvas() {
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-zinc-950">
-      <video ref={videoRef} playsInline muted className="hidden" />
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className="pointer-events-none fixed -top-[9999px] left-0 h-px w-px opacity-0"
+      />
       <canvas
         ref={canvasRef}
         onPointerMove={handlePointerMove}

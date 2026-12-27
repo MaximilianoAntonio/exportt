@@ -2,7 +2,16 @@ export type VisionMode = 'pose' | 'holistic';
 
 export type InputSourceMode = 'camera' | 'simulation';
 
-export type VisualMode = 'analytic' | 'rokeby-void' | 'spatial-zones' | 'performance';
+export type VisualMode =
+  | 'analytic'
+  | 'rokeby-void'
+  | 'spatial-zones'
+  | 'industrial-strobe'
+  | 'performance';
+
+export type PresetCategory = 'industrial' | 'vns';
+
+export type GrooveStyle = 'none' | 'bunker-152' | 'schranz-156' | 'acid-999' | 'ritual-snts';
 
 export type EngineStatus = 'idle' | 'starting' | 'running' | 'error';
 
@@ -230,6 +239,20 @@ export type AudioTargetKey =
   | 'perc.hihat'
   | 'texture.gain'
   | 'texture.centerFreq'
+  | 'industrial.kickPunch'
+  | 'industrial.rumbleAmount'
+  | 'industrial.rumbleCutoff'
+  | 'industrial.drive'
+  | 'industrial.acidCutoff'
+  | 'industrial.acidResonance'
+  | 'industrial.acidDecay'
+  | 'industrial.screechGain'
+  | 'industrial.screechFreq'
+  | 'industrial.anvilTrigger'
+  | 'industrial.raveStab'
+  | 'industrial.snareClap'
+  | 'industrial.ratchetFill'
+  | 'master.highpassCutoff'
   | 'master.reverbWet'
   | 'master.delayWet'
   | 'master.delayFeedback';
@@ -252,11 +275,16 @@ export interface MappingRoute {
 
 export interface PresetDefinition {
   id: string;
+  category: PresetCategory;
   name: string;
   subtitle: string;
   description: string;
   defaultRoot: string;
   defaultScale: string;
+  defaultBpm?: number;
+  grooveStyle?: GrooveStyle;
+  defaultVisualMode?: VisualMode;
+  defaultBrutality?: number;
   stillnessThreshold: number;
   stillnessHoldMs: number;
   routes: MappingRoute[];
@@ -271,6 +299,10 @@ export interface TelemetrySnapshot {
   fps: number;
   inferenceMs: number;
   delegate: 'GPU' | 'CPU';
+  visionReady: boolean;
+  currentStep: number;
+  kickPulse: number;
+  tensionActive: boolean;
   kineticEnergy: number;
   leftWristSpeed: number;
   rightWristSpeed: number;

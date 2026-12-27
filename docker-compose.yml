@@ -1,0 +1,18 @@
+services:
+  exportt-web:
+    build: .
+    container_name: exportt-web
+    ports:
+      - "${PORT:-80}:80"
+    restart: unless-stopped
+
+  exportt-tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: exportt-tunnel
+    restart: unless-stopped
+    depends_on:
+      - exportt-web
+    # Túnel HTTPS automático gratuito (sin abrir puertos en el router).
+    # Para usar un dominio fijo propio en Cloudflare Zero Trust, cambia la línea command por:
+    # command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN}
+    command: tunnel --no-autoupdate --url http://exportt-web:80
